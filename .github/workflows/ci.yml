@@ -32,6 +32,12 @@ jobs:
       - name: Run tests
         run: go test -v -race ./...
 
+      - name: Embed Windows application icon (.ico)
+        run: |
+          go install github.com/akavel/rsrc@latest
+          rsrc -ico build/app.ico -arch amd64 -o cmd/server/rsrc_windows_amd64.syso
+          ls -lh cmd/server/rsrc_windows_amd64.syso
+
       - name: Build Windows 64-bit GUI executable (no CMD console)
         env:
           GOOS: windows

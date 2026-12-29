@@ -29,6 +29,7 @@ type CafeTable struct {
 	Seats         int    `json:"seats"`
 	Active        bool   `json:"active"`
 	SortOrder     int    `json:"sort_order"`
+	QRToken       string `json:"qr_token"`
 	OpenOrderID   *int64 `json:"open_order_id,omitempty"`
 	OpenTotal     int64  `json:"open_total"`
 	OpenStatus    string `json:"open_status,omitempty"`
@@ -76,9 +77,13 @@ type Order struct {
 	TableID        int64       `json:"table_id"`
 	TableName      string      `json:"table_name"`
 	TableNumber    int         `json:"table_number"`
-	WaiterID       int64       `json:"waiter_id"`
-	WaiterName     string      `json:"waiter_name"`
-	Status         string      `json:"status"` // new, preparing, ready, served, cancelled
+	WaiterID        int64       `json:"waiter_id"`
+	WaiterName      string      `json:"waiter_name"`
+	Source          string      `json:"source"` // waiter, qr
+	DeliveredByID   int64       `json:"delivered_by_id,omitempty"`
+	DeliveredByName string      `json:"delivered_by_name,omitempty"`
+	DeliveredAt     string      `json:"delivered_at,omitempty"`
+	Status          string      `json:"status"` // new, preparing, ready, served, cancelled
 	Note           string      `json:"note"`
 	Subtotal       int64       `json:"subtotal"`       // Toman integer
 	DiscountType   string      `json:"discount_type"`  // none, percent, fixed

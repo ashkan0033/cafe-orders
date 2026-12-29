@@ -302,6 +302,41 @@ func (s *Server) handleAdminUpdateStaff(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) handleAdminChangeStaffPIN(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	id, ok := pathID(r)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "شناسه نامعتبر"})
+		return
+	}
+	var body struct {
+		PIN string `json:"pin"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "درخواست نامعتبر"})
+		return
+	}
+	if err := s.Store.UpdateUserPIN(id, body.PIN); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleAdminChangeOwnPIN(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	var body struct {
+		PIN string `json:"pin"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "درخواست نامعتبر"})
+		return
+	}
+	if err := s.Store.UpdateUserPIN(sess.UserID, body.PIN); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) handleAdminListOrders(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
 	filter := r.URL.Query().Get("filter")
 	if filter == "" {

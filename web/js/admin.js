@@ -145,14 +145,15 @@
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>شماره</th><th>میز</th><th>وضعیت</th><th>جمع کل</th><th>پرداخت</th><th>عملیات</th></tr>
+              <tr><th>شماره</th><th>میز / منبع</th><th>تحویل به</th><th>وضعیت</th><th>جمع کل</th><th>پرداخت</th><th>عملیات</th></tr>
             </thead>
             <tbody>
-              ${orders.length === 0 ? `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:28px">هنوز سفارشی ثبت نشده است</td></tr>` :
+              ${orders.length === 0 ? `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:28px">هنوز سفارشی ثبت نشده است</td></tr>` :
                 orders.map((o) => `
                   <tr>
                     <td class="mono">#${toFa(o.order_number)}</td>
-                    <td><strong>${esc(o.table_name)}</strong></td>
+                    <td><strong>${esc(o.table_name)}</strong>${o.source === "qr" ? ` <span class="badge badge-violet">بارکد</span>` : ""}</td>
+                    <td class="small muted">${esc(o.delivered_by_name || "—")}</td>
                     <td><span class="badge ${statusBadgeClass(o.status)}">${statusLabel(o.status)}</span></td>
                     <td class="price">${formatToman(o.total)}</td>
                     <td>${o.paid ? `<span class="badge badge-ok">${payMethodLabel(o.payment_method)}</span>` : o.status === "cancelled" ? "—" : `<span class="badge badge-warn">باز</span>`}</td>
@@ -488,12 +489,25 @@
     const tables = res.tables || [];
     main.innerHTML = `
       <div class="stack-lg">
-        <div class="row-between"><h1>مدیریت میزها</h1><button class="btn btn-primary btn-sm" id="addTblBtn">${Icon("plus", "icon-sm")}<span>میز جدید</span></button></div>
+        <div class="row-between wrap">
+          <div>
+            <h1>مدیریت میزها و بارکد سفارش</h1>
+            <div class="xs muted">هر میز یک بارکد اختصاصی دارد تا مشتری بدون سالن‌دار مستقیم سفارش ثبت کند.</div>
+          </div>
+          <div class="row" style="gap:8px">
+            <button class="btn btn-sm" id="printAllQRBtn">${Icon("printer", "icon-sm")}<span>چاپ بارکد همه میزها</span></button>
+            <button class="btn btn-primary btn-sm" id="addTblBtn">${Icon("plus", "icon-sm")}<span>میز جدید</span></button>
+          </div>
+        </div>
         <div class="tables-grid">
           ${tables.map((t) => `
-            <div class="table-tile ${t.open_order_id ? "busy" : ""}" data-et="${t.id}">
+            <div class="table-tile ${t.open_order_id ? "busy" : ""}">
               <div class="row-between"><strong>${esc(t.name)}</strong><span class="badge ${t.active ? "badge-ok" : "badge-muted"}">${t.active ? "فعال" : "غیرفعال"}</span></div>
               <div class="xs muted">شماره ${toFa(t.number)} · ${toFa(t.seats)} نفره</div>
+              <div class="row" style="gap:6px;margin-top:6px">
+                <button class="btn btn-sm grow" data-et="${t.id}">ویرایش</button>
+                <button class="btn btn-sm" data-qr="${t.id}" title="نمایش بارکد میز">QR</button>
+              </div>
             </div>
           `).join("")}
         </div>
@@ -522,8 +536,35 @@
         closeModal(); renderTables(main);
       };
     };
+    const showTableQR = (t) => {
+      const url = `${info.lan_url}/t/${t.qr_token}`;
+      const bd = showModal(`
+        <div class="stack-lg" style="text-align:center;align-items:center">
+          <div class="row-between" style="width:100%"><h2>بارکد ${esc(t.name)}</h2><button class="btn btn-icon btn-ghost" id="qx">${Icon("x")}</button></div>
+          <div class="qr-frame"><img src="/api/qr/table/${esc(t.qr_token)}.png" alt="QR"></div>
+          <div class="xs mono muted">${esc(url)}</div>
+          <button class="btn btn-primary btn-block" id="qPrint">${Icon("printer", "icon-sm")}<span>چاپ کارت این میز</span></button>
+        </div>
+      `);
+      bd.querySelector("#qx").onclick = closeModal;
+      bd.querySelector("#qPrint").onclick = () => printTableQRCards([t]);
+    };
+    const printTableQRCards = (list) => {
+      const printArea = document.getElementById("printArea");
+      printArea.innerHTML = `<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:18px;padding:12px">${list.map((t) => `
+        <div style="border:1.5px solid #cbd5e1;border-radius:14px;padding:16px;text-align:center;page-break-inside:avoid;background:#fff;color:#0f172a">
+          <div style="font-weight:700;font-size:1.1rem;margin-bottom:4px">${esc(info.cafe_name)}</div>
+          <div style="font-weight:700;font-size:1.35rem;color:#059669;margin-bottom:10px">${esc(t.name)}</div>
+          <img src="/api/qr/table/${esc(t.qr_token)}.png" style="width:170px;height:170px;margin:0 auto">
+          <div style="font-size:0.82rem;margin-top:8px;color:#475569">برای مشاهده منو و ثبت سفارش اسکن کنید</div>
+        </div>
+      `).join("")}</div>`;
+      window.print();
+    };
     main.querySelector("#addTblBtn").onclick = () => open(null);
+    main.querySelector("#printAllQRBtn").onclick = () => printTableQRCards(tables.filter((t) => t.active));
     main.querySelectorAll("[data-et]").forEach((b) => { b.onclick = () => open(tables.find((x) => x.id === Number(b.dataset.et))); });
+    main.querySelectorAll("[data-qr]").forEach((b) => { b.onclick = () => showTableQR(tables.find((x) => x.id === Number(b.dataset.qr))); });
   }
 
   async function renderStaff(main) {
@@ -532,12 +573,57 @@
     const roleLabel = (r) => r === "admin" ? "مدیر" : r === "waiter" ? "سالن‌دار" : r === "cashier" ? "صندوق‌دار" : "آشپزخانه";
     main.innerHTML = `
       <div class="stack-lg">
-        <div class="row-between"><h1>کارکنان و رمزها</h1><button class="btn btn-primary btn-sm" id="addStBtn">${Icon("plus", "icon-sm")}<span>کاربر جدید</span></button></div>
-        <div class="table-wrap"><table class="data-table"><thead><tr><th>نام</th><th>نقش</th><th>وضعیت</th><th>ویرایش</th></tr></thead><tbody>
-          ${staff.map((u) => `<tr><td><strong>${esc(u.name)}</strong></td><td>${roleLabel(u.role)}</td><td><span class="badge ${u.active ? "badge-ok" : "badge-muted"}">${u.active ? "فعال" : "غیرفعال"}</span></td><td><button class="btn btn-sm" data-eu="${u.id}">${Icon("edit", "icon-sm")}</button></td></tr>`).join("")}
+        <div class="row-between wrap">
+          <h1>کارکنان و مدیریت رمزها</h1>
+          <button class="btn btn-primary btn-sm" id="addStBtn">${Icon("plus", "icon-sm")}<span>کاربر جدید</span></button>
+        </div>
+
+        <form id="myPinForm" class="card stack" style="border-color:var(--border-strong)">
+          <div class="row-between wrap">
+            <div>
+              <h3>تغییر سریع رمز ورود مدیر (حساب شما)</h3>
+              <div class="xs muted">رمز جدید بلافاصله جایگزین و به‌صورت هش‌شده ذخیره می‌شود.</div>
+            </div>
+            <div class="row" style="gap:8px">
+              <input id="myNewPin" type="password" inputmode="numeric" minlength="4" maxlength="10" class="input mono" style="width:170px" placeholder="رمز جدید (۴+ رقم)" required>
+              <button type="submit" class="btn btn-primary btn-sm">به‌روزرسانی رمز</button>
+            </div>
+          </div>
+        </form>
+
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>نام</th><th>نقش</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>
+          ${staff.map((u) => `<tr><td><strong>${esc(u.name)}</strong></td><td><span class="badge ${u.role === "admin" ? "badge-violet" : u.role === "cashier" ? "badge-info" : "badge-accent"}">${roleLabel(u.role)}</span></td><td><span class="badge ${u.active ? "badge-ok" : "badge-muted"}">${u.active ? "فعال" : "غیرفعال"}</span></td><td><div class="row" style="gap:6px"><button class="btn btn-sm" data-pin="${u.id}">تغییر رمز</button><button class="btn btn-sm" data-eu="${u.id}">${Icon("edit", "icon-sm")}</button></div></td></tr>`).join("")}
         </tbody></table></div>
       </div>
     `;
+    main.querySelector("#myPinForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const pin = main.querySelector("#myNewPin").value.trim();
+      if (pin.length < 4) { toast("رمز باید حداقل ۴ کاراکتر باشد", "warn"); return; }
+      try {
+        await api("/api/admin/change-pin", { method: "POST", body: { pin } });
+        main.querySelector("#myNewPin").value = "";
+        toast("رمز مدیر با موفقیت تغییر کرد", "ok");
+      } catch (err) { toast(err.message, "danger"); }
+    };
+    const openPINModal = (u) => {
+      const bd = showModal(`
+        <form id="pf" class="stack-lg">
+          <div class="row-between"><h2>تغییر رمز · ${esc(u.name)}</h2><button type="button" class="btn btn-icon btn-ghost" id="px">${Icon("x")}</button></div>
+          <div class="field"><label>رمز عبور جدید (حداقل ۴ رقم)</label><input id="pn" type="password" inputmode="numeric" minlength="4" maxlength="10" class="input mono" required autofocus></div>
+          <button type="submit" class="btn btn-primary btn-block">ذخیره رمز جدید</button>
+        </form>
+      `);
+      bd.querySelector("#px").onclick = closeModal;
+      bd.querySelector("#pf").onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await api(`/api/admin/staff/${u.id}/pin`, { method: "POST", body: { pin: bd.querySelector("#pn").value.trim() } });
+          toast(`رمز «${u.name}» با موفقیت تغییر کرد`, "ok");
+          closeModal();
+        } catch (err) { toast(err.message, "danger"); }
+      };
+    };
     const open = (u) => {
       const bd = showModal(`
         <form id="uf" class="stack-lg">
@@ -565,6 +651,7 @@
     };
     main.querySelector("#addStBtn").onclick = () => open(null);
     main.querySelectorAll("[data-eu]").forEach((b) => { b.onclick = () => open(staff.find((x) => x.id === Number(b.dataset.eu))); });
+    main.querySelectorAll("[data-pin]").forEach((b) => { b.onclick = () => openPINModal(staff.find((x) => x.id === Number(b.dataset.pin))); });
   }
 
   async function renderReports(main) {

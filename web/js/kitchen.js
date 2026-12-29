@@ -1,7 +1,8 @@
 (async function () {
-  const { api, toast, toFa, esc, elapsedText, elapsedMinutes, connectSSE, renderBrand } = window.Cafe;
+  const { api, toast, toFa, esc, showModal, closeModal, elapsedText, elapsedMinutes, connectSSE, renderBrand } = window.Cafe;
 
   let orders = [];
+  let waiters = [];
   let lateWarnMin = 10;
   let lateCritMin = 15;
   let soundEnabled = false;
@@ -100,6 +101,13 @@
     }
   }
 
+  async function loadWaiters() {
+    try {
+      const res = await api("/api/kitchen/waiters");
+      waiters = res.waiters || [];
+    } catch (_) {}
+  }
+
   async function loadOrders() {
     try {
       const res = await api("/api/kitchen/orders");
@@ -127,9 +135,10 @@
     return `
       <article class="kds-ticket status-${o.status} ${lateCls}">
         <div class="row-between">
-          <div class="row">
+          <div class="row wrap" style="gap:6px">
             <h2>${esc(o.table_name)}</h2>
             <span class="xs muted mono">#${toFa(o.order_number)}</span>
+            ${o.source === "qr" ? `<span class="badge badge-violet">بارکد میز</span>` : ""}
           </div>
           <span class="badge ${timerCls} mono" data-timer="${o.created_at}">${elapsedText(o.created_at)}</span>
         </div>
@@ -162,11 +171,17 @@
 
     document.querySelectorAll("[data-next]").forEach((btn) => {
       btn.onclick = async () => {
+        const orderId = Number(btn.dataset.id);
+        const next = btn.dataset.next;
+        if (next === "served") {
+          openHandoverModal(orderId);
+          return;
+        }
         btn.disabled = true;
         try {
-          await api(`/api/kitchen/orders/${btn.dataset.id}/status`, {
+          await api(`/api/kitchen/orders/${orderId}/status`, {
             method: "POST",
-            body: { status: btn.dataset.next },
+            body: { status: next },
           });
           await loadOrders();
         } catch (err) {
@@ -175,6 +190,49 @@
         }
       };
     });
+  }
+
+  async function openHandoverModal(orderId) {
+    if (waiters.length === 0) await loadWaiters();
+    const ord = orders.find((o) => o.id === orderId);
+    const bd = showModal(`
+      <div class="stack-lg">
+        <div class="row-between">
+          <div>
+            <h2>تحویل سفارش ${ord ? esc(ord.table_name) : ""}</h2>
+            <div class="xs muted">این سفارش به کدام سالن‌دار تحویل داده شد؟</div>
+          </div>
+          <button class="btn btn-icon btn-ghost" id="hoClose">${Icon("x")}</button>
+        </div>
+        <div class="stack" style="gap:8px">
+          ${waiters.map((w) => `
+            <button type="button" class="btn btn-block" style="justify-content:space-between" data-wid="${w.id}" data-wname="${esc(w.name)}">
+              <span class="row">${Icon("users", "icon-sm")}<strong>${esc(w.name)}</strong></span>
+              <span class="badge ${w.role === "admin" ? "badge-violet" : "badge-accent"}">${w.role === "admin" ? "مدیر" : "سالن‌دار"}</span>
+            </button>
+          `).join("")}
+          <button type="button" class="btn btn-ghost btn-block" id="hoGuest">تحویل مستقیم به مشتری (بدون سالن‌دار)</button>
+        </div>
+      </div>
+    `);
+    bd.querySelector("#hoClose").onclick = closeModal;
+    const submit = async (wid, wname) => {
+      try {
+        await api(`/api/kitchen/orders/${orderId}/status`, {
+          method: "POST",
+          body: { status: "served", delivered_by_id: wid, delivered_by_name: wname },
+        });
+        toast(`تحویل به «${wname}» ثبت شد`, "ok");
+        closeModal();
+        await loadOrders();
+      } catch (err) {
+        toast(err.message, "danger");
+      }
+    };
+    bd.querySelectorAll("[data-wid]").forEach((b) => {
+      b.onclick = () => submit(Number(b.dataset.wid), b.dataset.wname);
+    });
+    bd.querySelector("#hoGuest").onclick = () => submit(0, "مشتری مستقیم");
   }
 
   function updateTimers() {
@@ -200,7 +258,7 @@
   async function enterApp() {
     document.getElementById("loginView").classList.add("hidden");
     document.getElementById("appView").classList.remove("hidden");
-    await loadOrders();
+    await Promise.all([loadOrders(), loadWaiters()]);
     if (tickTimer) clearInterval(tickTimer);
     tickTimer = setInterval(updateTimers, 1000);
     if (sseClose) sseClose();

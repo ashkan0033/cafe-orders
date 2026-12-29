@@ -36,8 +36,8 @@
   --surface: #131B28;
   --surface-2: #1A2435;
   --surface-3: #222F44;
-  --border: rgba(148, 163, 184, 0.14);
-  --border-strong: rgba(16, 185, 129, 0.42);
+  --border: rgba(148, 163, 184, 0.22);
+  --border-strong: rgba(16, 185, 129, 0.52);
   --text: #F1F5F9;
   --muted: #94A3B8;
   --accent: #10B981;
@@ -148,14 +148,14 @@ h3, .h3 { font-size: 0.98rem; font-weight: 600; margin: 0; }
 .grow { flex: 1; min-width: 0; }
 .hidden { display: none !important; }
 
-/* Cards & Surfaces */
+/* Cards & Surfaces — Crisp Corporate Framed Boxes */
 .card {
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  backdrop-filter: blur(12px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 20px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   transition: border-color 0.2s ease, transform 0.16s ease, box-shadow 0.2s ease;
 }
 .card-hover:hover {
@@ -687,13 +687,25 @@ h3, .h3 { font-size: 0.98rem; font-weight: 600; margin: 0; }
 .admin-main { padding: 20px; min-width: 0; }
 
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: var(--shadow-sm);
+}
 .stat-val { font-size: 1.32rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); }
 table.data-table { width: 100%; border-collapse: collapse; min-width: 560px; }
 table.data-table th, table.data-table td { padding: 12px 14px; border-bottom: 1px solid var(--border); text-align: right; font-size: 0.9rem; }
-table.data-table th { color: var(--muted); font-weight: 600; background: var(--surface-2); }
+table.data-table th { color: var(--muted); font-weight: 600; background: var(--surface-2); border-bottom: 1px solid var(--border-strong); }
+table.data-table tbody tr { transition: background-color 0.14s ease; }
+table.data-table tbody tr:hover { background: color-mix(in srgb, var(--surface-2) 65%, transparent); }
 table.data-table tr:last-child td { border-bottom: none; }
 
 .bar-row { display: flex; flex-direction: column; gap: 6px; }

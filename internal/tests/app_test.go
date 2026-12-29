@@ -403,3 +403,90 @@ func jsonNumber(v int64) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func TestGuestQRHandoverAndPINChange(t *testing.T) {
+	store, _ := newTestStore(t)
+	srv := server.New(store, web.Assets, 0)
+	tables, _ := store.ListTablesWithStatus(false)
+	items, _ := store.ListMenuItems(true)
+	tok := tables[0].QRToken
+	if tok == "" {
+		t.Fatalf("expected table to have generated QR token")
+	}
+
+	// 1. Invalid QR token returns 404
+	req := httptest.NewRequest(http.MethodGet, "/api/public/table/nonexistent", nil)
+	rr := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for invalid table QR, got %d", rr.Code)
+	}
+
+	// 2. Guest orders via valid table QR token (no login required)
+	guestBody, _ := json.Marshal(map[string]any{
+		"client_order_id": "qr-guest-1",
+		"note":            "روی میز",
+		"items":           []map[string]any{{"item_id": items[0].ID, "quantity": 2}},
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/public/table/"+tok+"/orders", bytes.NewReader(guestBody))
+	rr = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("guest QR order failed: %d %s", rr.Code, rr.Body.String())
+	}
+	var qrResp struct {
+		Order db.Order `json:"order"`
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &qrResp)
+	if qrResp.Order.Source != "qr" || qrResp.Order.TableID != tables[0].ID {
+		t.Fatalf("unexpected guest order metadata: %+v", qrResp.Order)
+	}
+
+	// 3. Kitchen marks order served with specific waiter handover
+	ord, err := store.UpdateOrderStatus(qrResp.Order.ID, db.StatusServed, 2, "سالن‌دار ۱")
+	if err != nil {
+		t.Fatalf("handover status update failed: %v", err)
+	}
+	if ord.DeliveredByID != 2 || ord.DeliveredByName != "سالن‌دار ۱" {
+		t.Fatalf("expected handover waiter recorded, got id=%d name=%q", ord.DeliveredByID, ord.DeliveredByName)
+	}
+
+	// 4. Admin login, change own PIN, verify old fails and new succeeds
+	adminLogin, _ := json.Marshal(map[string]string{"role": "admin", "pin": "1111"})
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(adminLogin))
+	rr = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("admin login failed: %d", rr.Code)
+	}
+	cookies := rr.Result().Cookies()
+
+	chgBody, _ := json.Marshal(map[string]string{"pin": "9876"})
+	req = httptest.NewRequest(http.MethodPost, "/api/admin/change-pin", bytes.NewReader(chgBody))
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rr = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("change admin pin failed: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Old PIN must fail
+	oldLogin, _ := json.Marshal(map[string]string{"role": "admin", "pin": "1111"})
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(oldLogin))
+	rr = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected old admin PIN to be rejected, got %d", rr.Code)
+	}
+
+	// New PIN must succeed
+	newLogin, _ := json.Marshal(map[string]string{"role": "admin", "pin": "9876"})
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(newLogin))
+	rr = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected new admin PIN to succeed, got %d", rr.Code)
+	}
+}

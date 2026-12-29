@@ -1,7 +1,9 @@
 package db
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -167,9 +169,44 @@ CREATE INDEX IF NOT EXISTS idx_order_items_item ON order_items(item_id);
 	if _, err := s.DB.Exec(schema); err != nil {
 		return err
 	}
-	// Safe forward migration for existing DBs created before v1.1.0
+	// Safe forward migrations for existing DBs
 	_, _ = s.DB.Exec(`ALTER TABLE orders ADD COLUMN payment_ref TEXT NOT NULL DEFAULT ''`)
-	return s.migrateUsersRoleConstraint()
+	_, _ = s.DB.Exec(`ALTER TABLE orders ADD COLUMN source TEXT NOT NULL DEFAULT 'waiter'`)
+	_, _ = s.DB.Exec(`ALTER TABLE orders ADD COLUMN delivered_by_id INTEGER NOT NULL DEFAULT 0`)
+	_, _ = s.DB.Exec(`ALTER TABLE orders ADD COLUMN delivered_by_name TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.DB.Exec(`ALTER TABLE orders ADD COLUMN delivered_at TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.DB.Exec(`ALTER TABLE cafe_tables ADD COLUMN qr_token TEXT NOT NULL DEFAULT ''`)
+	if err := s.migrateUsersRoleConstraint(); err != nil {
+		return err
+	}
+	return s.ensureTableQRTokens()
+}
+
+func generateQRToken() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("t%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+func (s *Store) ensureTableQRTokens() error {
+	rows, err := s.DB.Query(`SELECT id FROM cafe_tables WHERE qr_token = '' OR qr_token IS NULL`)
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		_, _ = s.DB.Exec(`UPDATE cafe_tables SET qr_token=? WHERE id=?`, generateQRToken(), id)
+	}
+	return nil
 }
 
 func (s *Store) migrateUsersRoleConstraint() error {
@@ -390,7 +427,7 @@ func (s *Store) CompleteSetup(cafeName, logoFile, adminPIN, waiterPIN, kitchenPI
 
 	for i := 1; i <= tableCount; i++ {
 		name := fmt.Sprintf("میز %d", i)
-		if _, err := tx.Exec(`INSERT INTO cafe_tables(number, name, seats, active, sort_order) VALUES(?,?,4,1,?)`, i, name, i); err != nil {
+		if _, err := tx.Exec(`INSERT INTO cafe_tables(number, name, seats, active, sort_order, qr_token) VALUES(?,?,4,1,?,?)`, i, name, i, generateQRToken()); err != nil {
 			return err
 		}
 	}
@@ -501,6 +538,44 @@ func (s *Store) UpdateUser(id int64, name, role, newPIN string, active bool) err
 	return err
 }
 
+// UpdateUserPIN changes only a user's PIN hash.
+func (s *Store) UpdateUserPIN(id int64, newPIN string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hash, err := auth.HashPIN(newPIN)
+	if err != nil {
+		return err
+	}
+	res, err := s.DB.Exec(`UPDATE users SET pin_hash=? WHERE id=?`, hash, id)
+	if err != nil {
+		return err
+	}
+	if aff, _ := res.RowsAffected(); aff == 0 {
+		return errors.New("user not found")
+	}
+	return nil
+}
+
+// ListActiveWaiters returns active waiter accounts for kitchen handover selection.
+func (s *Store) ListActiveWaiters() ([]User, error) {
+	rows, err := s.DB.Query(`SELECT id, name, role, active, created_at FROM users WHERE active = 1 AND role IN ('waiter','admin') ORDER BY role DESC, id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := make([]User, 0)
+	for rows.Next() {
+		var u User
+		var active int
+		if err := rows.Scan(&u.ID, &u.Name, &u.Role, &active, &u.CreatedAt); err != nil {
+			return nil, err
+		}
+		u.Active = active == 1
+		list = append(list, u)
+	}
+	return list, rows.Err()
+}
+
 // ListTablesWithStatus returns active tables (or all if includeInactive) enriched with open order info.
 func (s *Store) ListTablesWithStatus(includeInactive bool) ([]CafeTable, error) {
 	where := `WHERE t.active = 1`
@@ -508,7 +583,7 @@ func (s *Store) ListTablesWithStatus(includeInactive bool) ([]CafeTable, error) 
 		where = ``
 	}
 	query := fmt.Sprintf(`
-SELECT t.id, t.number, t.name, t.seats, t.active, t.sort_order,
+SELECT t.id, t.number, t.name, t.seats, t.active, t.sort_order, t.qr_token,
        o.id, COALESCE(o.total, 0), COALESCE(o.status, ''), COALESCE(o.created_at, ''),
        COALESCE((SELECT SUM(oi.quantity) FROM order_items oi WHERE oi.order_id = o.id), 0)
 FROM cafe_tables t
@@ -526,7 +601,7 @@ ORDER BY t.sort_order, t.number
 		var tb CafeTable
 		var active int
 		var openID sql.NullInt64
-		if err := rows.Scan(&tb.ID, &tb.Number, &tb.Name, &tb.Seats, &active, &tb.SortOrder, &openID, &tb.OpenTotal, &tb.OpenStatus, &tb.OpenStartedAt, &tb.OpenItemCount); err != nil {
+		if err := rows.Scan(&tb.ID, &tb.Number, &tb.Name, &tb.Seats, &active, &tb.SortOrder, &tb.QRToken, &openID, &tb.OpenTotal, &tb.OpenStatus, &tb.OpenStartedAt, &tb.OpenItemCount); err != nil {
 			return nil, err
 		}
 		tb.Active = active == 1
@@ -537,6 +612,35 @@ ORDER BY t.sort_order, t.number
 		list = append(list, tb)
 	}
 	return list, rows.Err()
+}
+
+// GetTableByQRToken fetches an active table and its open order info by QR token.
+func (s *Store) GetTableByQRToken(token string) (*CafeTable, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil, errors.New("table token is required")
+	}
+	var tb CafeTable
+	var active int
+	var openID sql.NullInt64
+	err := s.DB.QueryRow(`
+SELECT t.id, t.number, t.name, t.seats, t.active, t.sort_order, t.qr_token,
+       o.id, COALESCE(o.total, 0), COALESCE(o.status, ''), COALESCE(o.created_at, ''),
+       COALESCE((SELECT SUM(oi.quantity) FROM order_items oi WHERE oi.order_id = o.id), 0)
+FROM cafe_tables t
+LEFT JOIN orders o ON o.table_id = t.id AND o.paid = 0 AND o.status != 'cancelled'
+WHERE t.qr_token = ? AND t.active = 1
+LIMIT 1
+`, token).Scan(&tb.ID, &tb.Number, &tb.Name, &tb.Seats, &active, &tb.SortOrder, &tb.QRToken, &openID, &tb.OpenTotal, &tb.OpenStatus, &tb.OpenStartedAt, &tb.OpenItemCount)
+	if err != nil {
+		return nil, err
+	}
+	tb.Active = active == 1
+	if openID.Valid {
+		v := openID.Int64
+		tb.OpenOrderID = &v
+	}
+	return &tb, nil
 }
 
 func (s *Store) CreateTable(number int, name string, seats int) (CafeTable, error) {
@@ -552,12 +656,13 @@ func (s *Store) CreateTable(number int, name string, seats int) (CafeTable, erro
 	if seats <= 0 {
 		seats = 4
 	}
-	res, err := s.DB.Exec(`INSERT INTO cafe_tables(number, name, seats, active, sort_order) VALUES(?,?,?,1,?)`, number, name, seats, number)
+	tok := generateQRToken()
+	res, err := s.DB.Exec(`INSERT INTO cafe_tables(number, name, seats, active, sort_order, qr_token) VALUES(?,?,?,1,?,?)`, number, name, seats, number, tok)
 	if err != nil {
 		return CafeTable{}, err
 	}
 	id, _ := res.LastInsertId()
-	return CafeTable{ID: id, Number: number, Name: name, Seats: seats, Active: true, SortOrder: number}, nil
+	return CafeTable{ID: id, Number: number, Name: name, Seats: seats, Active: true, SortOrder: number, QRToken: tok}, nil
 }
 
 func (s *Store) UpdateTable(id int64, number int, name string, seats int, active bool) error {
@@ -757,7 +862,11 @@ type CreateOrderInput struct {
 // CreateOrAppendOrder creates a new order for a table, OR appends items to an existing open order
 // for that table. Strictly idempotent by ClientOrderID (batch id).
 // Returns (order, createdNewBatch, error).
-func (s *Store) CreateOrAppendOrder(in CreateOrderInput, waiterID int64, waiterName string) (*Order, bool, error) {
+func (s *Store) CreateOrAppendOrder(in CreateOrderInput, waiterID int64, waiterName string, source ...string) (*Order, bool, error) {
+	src := "waiter"
+	if len(source) > 0 && strings.TrimSpace(source[0]) != "" {
+		src = strings.TrimSpace(source[0])
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -848,9 +957,9 @@ func (s *Store) CreateOrAppendOrder(in CreateOrderInput, waiterID int64, waiterN
 		orderNum := maxNum + 1
 
 		res, err := tx.Exec(`
-INSERT INTO orders(client_order_id, order_number, table_id, waiter_id, waiter_name, status, note, created_at, updated_at, status_at)
-VALUES(?,?,?,?,?,'new',?,?,?,?)
-`, in.ClientOrderID, orderNum, in.TableID, waiterID, waiterName, strings.TrimSpace(in.Note), now, now, now)
+INSERT INTO orders(client_order_id, order_number, table_id, waiter_id, waiter_name, source, status, note, created_at, updated_at, status_at)
+VALUES(?,?,?,?,?,?,'new',?,?,?,?)
+`, in.ClientOrderID, orderNum, in.TableID, waiterID, waiterName, src, strings.TrimSpace(in.Note), now, now, now)
 		if err != nil {
 			return nil, false, err
 		}
@@ -925,7 +1034,8 @@ func (s *Store) getOrderByIDLocked(id int64) (*Order, error) {
 	var paid int
 	err := s.DB.QueryRow(`
 SELECT o.id, o.client_order_id, o.order_number, o.table_id, t.name, t.number,
-       o.waiter_id, o.waiter_name, o.status, o.note,
+       o.waiter_id, o.waiter_name, o.source, o.delivered_by_id, o.delivered_by_name, o.delivered_at,
+       o.status, o.note,
        o.subtotal, o.discount_type, o.discount_value, o.discount_amount, o.total,
        o.paid, o.payment_method, o.payment_ref, o.paid_at, o.cancel_reason,
        o.created_at, o.updated_at, o.status_at
@@ -934,7 +1044,8 @@ JOIN cafe_tables t ON t.id = o.table_id
 WHERE o.id = ?
 `, id).Scan(
 		&o.ID, &o.ClientOrderID, &o.OrderNumber, &o.TableID, &o.TableName, &o.TableNumber,
-		&o.WaiterID, &o.WaiterName, &o.Status, &o.Note,
+		&o.WaiterID, &o.WaiterName, &o.Source, &o.DeliveredByID, &o.DeliveredByName, &o.DeliveredAt,
+		&o.Status, &o.Note,
 		&o.Subtotal, &o.DiscountType, &o.DiscountValue, &o.DiscountAmount, &o.Total,
 		&paid, &o.PaymentMethod, &o.PaymentRef, &o.PaidAt, &o.CancelReason,
 		&o.CreatedAt, &o.UpdatedAt, &o.StatusAt,
@@ -993,7 +1104,8 @@ func (s *Store) ListOrders(filter string) ([]Order, error) {
 	}
 	query := fmt.Sprintf(`
 SELECT o.id, o.client_order_id, o.order_number, o.table_id, t.name, t.number,
-       o.waiter_id, o.waiter_name, o.status, o.note,
+       o.waiter_id, o.waiter_name, o.source, o.delivered_by_id, o.delivered_by_name, o.delivered_at,
+       o.status, o.note,
        o.subtotal, o.discount_type, o.discount_value, o.discount_amount, o.total,
        o.paid, o.payment_method, o.payment_ref, o.paid_at, o.cancel_reason,
        o.created_at, o.updated_at, o.status_at
@@ -1013,7 +1125,8 @@ LIMIT %d
 		var paid int
 		if err := rows.Scan(
 			&o.ID, &o.ClientOrderID, &o.OrderNumber, &o.TableID, &o.TableName, &o.TableNumber,
-			&o.WaiterID, &o.WaiterName, &o.Status, &o.Note,
+			&o.WaiterID, &o.WaiterName, &o.Source, &o.DeliveredByID, &o.DeliveredByName, &o.DeliveredAt,
+			&o.Status, &o.Note,
 			&o.Subtotal, &o.DiscountType, &o.DiscountValue, &o.DiscountAmount, &o.Total,
 			&paid, &o.PaymentMethod, &o.PaymentRef, &o.PaidAt, &o.CancelReason,
 			&o.CreatedAt, &o.UpdatedAt, &o.StatusAt,
@@ -1036,8 +1149,8 @@ LIMIT %d
 	return orders, nil
 }
 
-// UpdateOrderStatus transitions an order status.
-func (s *Store) UpdateOrderStatus(id int64, status string) (*Order, error) {
+// UpdateOrderStatus transitions an order status and optionally records which waiter took delivery.
+func (s *Store) UpdateOrderStatus(id int64, status string, deliveredByID int64, deliveredByName string) (*Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch status {
@@ -1046,7 +1159,19 @@ func (s *Store) UpdateOrderStatus(id int64, status string) (*Order, error) {
 		return nil, errors.New("invalid status")
 	}
 	now := nowISO()
-	res, err := s.DB.Exec(`UPDATE orders SET status=?, updated_at=?, status_at=? WHERE id=? AND status != 'cancelled'`, status, now, now, id)
+	var res sql.Result
+	var err error
+	if status == StatusServed && (deliveredByID > 0 || strings.TrimSpace(deliveredByName) != "") {
+		res, err = s.DB.Exec(
+			`UPDATE orders SET status=?, delivered_by_id=?, delivered_by_name=?, delivered_at=?, updated_at=?, status_at=? WHERE id=? AND status != 'cancelled'`,
+			status, deliveredByID, strings.TrimSpace(deliveredByName), now, now, now, id,
+		)
+	} else {
+		res, err = s.DB.Exec(
+			`UPDATE orders SET status=?, updated_at=?, status_at=? WHERE id=? AND status != 'cancelled'`,
+			status, now, now, id,
+		)
+	}
 	if err != nil {
 		return nil, err
 	}

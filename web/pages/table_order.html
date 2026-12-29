@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+  <title>سفارش میز | کافه</title>
+  <link rel="icon" type="image/png" href="/static/img/favicon.png">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div id="brandLogo" class="brand-logo"></div>
+      <div>
+        <div id="brandName" class="brand-title">منوی دیجیتال</div>
+        <div class="row" style="gap:6px">
+          <span class="badge badge-accent" id="tableBadge">...</span>
+        </div>
+      </div>
+    </div>
+    <button id="themeToggleBtn" class="btn btn-icon btn-ghost" title="تغییر تم"></button>
+  </header>
+
+  <main class="container" style="padding-bottom:108px">
+    <!-- Live Order Status Card (shown if table has an active order) -->
+    <section id="activeOrderBox" class="card stack hidden" style="margin-bottom:16px;border-color:var(--border-strong)">
+      <div class="row-between">
+        <div class="row">
+          <span class="dot dot-ok"></span>
+          <h3>سفارش فعال میز شما</h3>
+        </div>
+        <span class="badge" id="activeStatusBadge"></span>
+      </div>
+      <div id="activeOrderItems" class="stack" style="gap:4px"></div>
+      <div class="row-between" style="border-top:1px dashed var(--border);padding-top:8px">
+        <span class="small muted">مبلغ تا این لحظه</span>
+        <span class="price" id="activeOrderTotal"></span>
+      </div>
+    </section>
+
+    <div class="stack">
+      <div class="field" style="position:relative">
+        <input id="menuSearch" class="input" placeholder="جستجو در منو..." style="padding-right:42px">
+        <span id="searchIcon" style="position:absolute;right:14px;top:14px;color:var(--muted)"></span>
+      </div>
+      <div id="catChips" class="chips"></div>
+      <div id="menuGrid" class="menu-grid"></div>
+    </div>
+  </main>
+
+  <button id="cartBar" class="cart-bar hidden">
+    <span class="row" id="cartBarLeft"></span>
+    <span id="cartBarTotal" class="mono"></span>
+  </button>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/table_order.js"></script>
+</body>
+</html>

@@ -19,7 +19,7 @@ import (
 	"cafe-orders/internal/sse"
 )
 
-const AppVersion = "1.1.0"
+const AppVersion = "1.2.0"
 
 // Server holds dependencies for the HTTP API and embedded web UI.
 type Server struct {
@@ -53,7 +53,7 @@ func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 
 	// Static assets from embedded web FS
-	for _, dir := range []string{"fonts", "css", "js"} {
+	for _, dir := range []string{"fonts", "css", "js", "img"} {
 		sub, err := fs.Sub(s.WebFS, dir)
 		if err == nil {
 			mux.Handle("GET /static/"+dir+"/", http.StripPrefix("/static/"+dir+"/", http.FileServer(http.FS(sub))))
@@ -70,6 +70,12 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /kitchen", s.handlePage("pages/kitchen.html"))
 	mux.HandleFunc("GET /cashier", s.handlePage("pages/cashier.html"))
 	mux.HandleFunc("GET /admin", s.handlePage("pages/admin.html"))
+	mux.HandleFunc("GET /t/{token}", s.handleGuestTablePage)
+
+	// Guest Table QR self-order APIs (no login required, scoped strictly to the scanned table token)
+	mux.HandleFunc("GET /api/qr/table/{token}", s.handleTableQRImage)
+	mux.HandleFunc("GET /api/public/table/{token}", s.handlePublicTableInfo)
+	mux.HandleFunc("POST /api/public/table/{token}/orders", s.handlePublicTableCreateOrder)
 
 	// Server-Sent Events
 	mux.Handle("GET /api/events", s.Hub)
@@ -93,6 +99,7 @@ func (s *Server) routes() http.Handler {
 
 	// Kitchen APIs (kitchen or admin)
 	mux.HandleFunc("GET /api/kitchen/orders", s.requireRole(auth.RoleKitchen, s.handleKitchenOrders))
+	mux.HandleFunc("GET /api/kitchen/waiters", s.requireRole(auth.RoleKitchen, s.handleKitchenWaiters))
 	mux.HandleFunc("POST /api/kitchen/orders/{id}/status", s.requireRole(auth.RoleKitchen, s.handleUpdateOrderStatus))
 
 	// Cashier APIs (cashier or admin)
@@ -119,6 +126,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/admin/staff", s.requireRole(auth.RoleAdmin, s.handleAdminListStaff))
 	mux.HandleFunc("POST /api/admin/staff", s.requireRole(auth.RoleAdmin, s.handleAdminCreateStaff))
 	mux.HandleFunc("PUT /api/admin/staff/{id}", s.requireRole(auth.RoleAdmin, s.handleAdminUpdateStaff))
+	mux.HandleFunc("POST /api/admin/staff/{id}/pin", s.requireRole(auth.RoleAdmin, s.handleAdminChangeStaffPIN))
+	mux.HandleFunc("POST /api/admin/change-pin", s.requireRole(auth.RoleAdmin, s.handleAdminChangeOwnPIN))
 	mux.HandleFunc("GET /api/admin/orders", s.requireRole(auth.RoleAdmin, s.handleAdminListOrders))
 	mux.HandleFunc("GET /api/admin/orders/{id}", s.requireRole(auth.RoleAdmin, s.handleAdminGetOrder))
 	mux.HandleFunc("POST /api/admin/orders/{id}/pay", s.requireRole(auth.RoleAdmin, s.handleAdminPayOrder))
