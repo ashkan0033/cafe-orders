@@ -86,7 +86,8 @@ type Order struct {
 	DiscountAmount int64       `json:"discount_amount"`
 	Total          int64       `json:"total"`          // Toman integer
 	Paid           bool        `json:"paid"`
-	PaymentMethod  string      `json:"payment_method"` // "", cash, card, mixed
+	PaymentMethod  string      `json:"payment_method"` // "", cash, pos, transfer, card, mixed
+	PaymentRef     string      `json:"payment_ref,omitempty"`
 	PaidAt         string      `json:"paid_at,omitempty"`
 	CancelReason   string      `json:"cancel_reason,omitempty"`
 	CreatedAt      string      `json:"created_at"`
@@ -102,7 +103,9 @@ type SalesSummary struct {
 	DiscountTotal int64            `json:"discount_total"`
 	NetSales      int64            `json:"net_sales"`
 	CashTotal     int64            `json:"cash_total"`
-	CardTotal     int64            `json:"card_total"`
+	CardTotal     int64            `json:"card_total"`     // legacy card + pos
+	PosTotal      int64            `json:"pos_total"`
+	TransferTotal int64            `json:"transfer_total"`
 	MixedTotal    int64            `json:"mixed_total"`
 	BestSellers   []BestSellerStat `json:"best_sellers"`
 	DailySeries   []DailyPoint     `json:"daily_series,omitempty"`
@@ -132,9 +135,11 @@ const (
 
 // Payment methods
 const (
-	PayCash  = "cash"
-	PayCard  = "card"
-	PayMixed = "mixed"
+	PayCash     = "cash"
+	PayPos      = "pos"
+	PayTransfer = "transfer"
+	PayCard     = "card" // legacy alias for POS
+	PayMixed    = "mixed"
 )
 
 // Discount types

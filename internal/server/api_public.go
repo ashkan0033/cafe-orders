@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,6 +32,8 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "خطای خواندن تنظیمات"})
 		return
 	}
+	ip := clientIP(r)
+	isLocal := ip == "127.0.0.1" || ip == "::1"
 	writeJSON(w, http.StatusOK, map[string]any{
 		"cafe_name":      st.CafeName,
 		"logo_url":       uploadURL(st.LogoFile),
@@ -42,7 +45,12 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"lan_url":        s.LanURL,
 		"waiter_url":     s.LanURL + "/waiter",
 		"kitchen_url":    s.LanURL + "/kitchen",
+		"cashier_url":    s.LanURL + "/cashier",
 		"admin_url":      s.LanURL + "/admin",
+		"clients":        s.Hub.ClientCount(),
+		"uptime_sec":     int64(time.Since(s.startedAt).Seconds()),
+		"is_local":       isLocal,
+		"port":           s.Port,
 		"version":        AppVersion,
 		"data_dir":       s.Store.DataDir,
 	})
@@ -56,6 +64,8 @@ func (s *Server) handleQRCode(w http.ResponseWriter, r *http.Request) {
 		url = s.LanURL + "/waiter"
 	case "kitchen":
 		url = s.LanURL + "/kitchen"
+	case "cashier":
+		url = s.LanURL + "/cashier"
 	case "admin":
 		url = s.LanURL + "/admin"
 	default:
@@ -73,7 +83,7 @@ func (s *Server) handleQRCode(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	var logoFile string
-	var cafeName, adminPIN, waiterPIN, kitchenPIN string
+	var cafeName, adminPIN, waiterPIN, kitchenPIN, cashierPIN string
 	tableCount := 8
 	seedMenu := true
 
@@ -87,6 +97,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		adminPIN = r.FormValue("admin_pin")
 		waiterPIN = r.FormValue("waiter_pin")
 		kitchenPIN = r.FormValue("kitchen_pin")
+		cashierPIN = r.FormValue("cashier_pin")
 		_, _ = fmt.Sscanf(r.FormValue("table_count"), "%d", &tableCount)
 		if r.FormValue("seed_menu") == "0" || r.FormValue("seed_menu") == "false" {
 			seedMenu = false
@@ -107,6 +118,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 			AdminPIN   string `json:"admin_pin"`
 			WaiterPIN  string `json:"waiter_pin"`
 			KitchenPIN string `json:"kitchen_pin"`
+			CashierPIN string `json:"cashier_pin"`
 			TableCount int    `json:"table_count"`
 			SeedMenu   *bool  `json:"seed_menu"`
 		}
@@ -118,6 +130,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		adminPIN = body.AdminPIN
 		waiterPIN = body.WaiterPIN
 		kitchenPIN = body.KitchenPIN
+		cashierPIN = body.CashierPIN
 		if body.TableCount > 0 {
 			tableCount = body.TableCount
 		}
@@ -126,12 +139,27 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := s.Store.CompleteSetup(cafeName, logoFile, adminPIN, waiterPIN, kitchenPIN, tableCount, seedMenu); err != nil {
+	if err := s.Store.CompleteSetup(cafeName, logoFile, adminPIN, waiterPIN, kitchenPIN, cashierPIN, tableCount, seedMenu); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
 	s.Hub.Broadcast("settings.updated", map[string]any{"setup_done": true})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleLocalShutdown(w http.ResponseWriter, r *http.Request) {
+	ip := net.ParseIP(clientIP(r))
+	if ip == nil || !ip.IsLoopback() {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "توقف سرور فقط از روی کامپیوتر میزبان مجاز است"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	if s.OnShutdown != nil {
+		go func() {
+			time.Sleep(250 * time.Millisecond)
+			s.OnShutdown()
+		}()
+	}
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -144,7 +172,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	role := strings.TrimSpace(body.Role)
-	if role != auth.RoleAdmin && role != auth.RoleWaiter && role != auth.RoleKitchen {
+	if role != auth.RoleAdmin && role != auth.RoleWaiter && role != auth.RoleKitchen && role != auth.RoleCashier {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "نقش نامعتبر است"})
 		return
 	}

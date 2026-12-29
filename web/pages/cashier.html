@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>صندوق‌دار | سفارش‌گیر کافه</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <!-- Cashier PIN Login -->
+  <div id="loginView" class="pin-screen hidden">
+    <div class="card pin-card">
+      <div class="brand" style="justify-content:center;margin-bottom:8px">
+        <div id="loginLogo" class="brand-logo" style="width:48px;height:48px"></div>
+      </div>
+      <h1 id="loginTitle">ورود صندوق‌دار</h1>
+      <p class="muted small" style="margin:6px 0 0">رمز صندوق‌دار یا رمز مدیریت را وارد کنید</p>
+      <div class="pin-dots" id="pinDots"></div>
+      <div class="pin-pad" id="pinPad"></div>
+      <p id="pinError" class="small" style="color:var(--danger);min-height:22px;margin:12px 0 0"></p>
+      <a href="/" class="btn btn-ghost btn-sm" style="margin-top:8px">بازگشت به مرکز اتصال</a>
+    </div>
+  </div>
+
+  <!-- Main Cashier View -->
+  <div id="appView" class="hidden no-print">
+    <header class="topbar">
+      <div class="brand">
+        <div id="brandLogo" class="brand-logo"></div>
+        <div>
+          <div id="brandName" class="brand-title">صندوق‌دار</div>
+          <div class="row" style="gap:6px">
+            <span id="connDot" class="dot dot-ok"></span>
+            <span id="connText" class="brand-sub">اتصال زنده برقرار</span>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <a href="/" class="btn btn-sm btn-ghost" id="hubLink"></a>
+        <button id="themeToggleBtn" class="btn btn-icon btn-ghost" title="تغییر تم"></button>
+        <button id="logoutBtn" class="btn btn-icon btn-ghost" title="خروج"></button>
+      </div>
+    </header>
+
+    <main class="container stack-lg">
+      <!-- Shift Summary Cards -->
+      <div class="stats-grid" id="summaryCards"></div>
+
+      <!-- Tab Switcher -->
+      <div class="row wrap">
+        <button class="chip active" id="tabOpenBtn">میزهای باز و تسویه</button>
+        <button class="chip" id="tabSettledBtn">فاکتورهای تسویه‌شده امروز</button>
+        <div class="grow"></div>
+        <button class="btn btn-sm btn-ghost" id="refreshBtn"></button>
+      </div>
+
+      <!-- Open Tables & Settlement Panel -->
+      <section id="openView" class="cashier-layout">
+        <div class="stack">
+          <h2 id="openTablesHeading">میزهای در انتظار بررسی و پرداخت</h2>
+          <div id="openTablesGrid" class="tables-grid"></div>
+        </div>
+        <aside id="billPanel" class="card stack-lg">
+          <div class="empty-state" style="border:none;background:transparent">
+            <span id="emptyBillIcon"></span>
+            <div class="h3">یک میز باز انتخاب کنید</div>
+            <div class="xs muted">جزئیات سفارش، تخفیف، روش پرداخت (نقدی، پوز، کارت به کارت، ترکیبی) و چاپ رسید اینجا نمایش داده می‌شود.</div>
+          </div>
+        </aside>
+      </section>
+
+      <!-- Settled Bills View -->
+      <section id="settledView" class="stack hidden">
+        <h2>فاکتورهای تسویه‌شده امروز</h2>
+        <div id="settledTableWrap" class="table-wrap"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="printArea" class="print-only"></div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/cashier.js"></script>
+</body>
+</html>

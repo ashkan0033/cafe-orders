@@ -32,14 +32,14 @@ jobs:
       - name: Run tests
         run: go test -v -race ./...
 
-      - name: Build Windows 64-bit executable
+      - name: Build Windows 64-bit GUI executable (no CMD console)
         env:
           GOOS: windows
           GOARCH: amd64
           CGO_ENABLED: '0'
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w" -o dist/cafe-orders-windows-amd64.exe ./cmd/server
+          go build -trimpath -ldflags="-s -w -H=windowsgui" -o dist/cafe-orders-windows-amd64.exe ./cmd/server
           ls -lh dist/cafe-orders-windows-amd64.exe
 
       - name: Upload build artifact

@@ -19,7 +19,7 @@ import (
 	"cafe-orders/internal/sse"
 )
 
-const AppVersion = "1.0.0"
+const AppVersion = "1.1.0"
 
 // Server holds dependencies for the HTTP API and embedded web UI.
 type Server struct {
@@ -30,6 +30,7 @@ type Server struct {
 	Port        int
 	LanURL      string
 	Handler     http.Handler
+	OnShutdown  func()
 	startedAt   time.Time
 }
 
@@ -67,6 +68,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /setup", s.handlePage("pages/setup.html"))
 	mux.HandleFunc("GET /waiter", s.handlePage("pages/waiter.html"))
 	mux.HandleFunc("GET /kitchen", s.handlePage("pages/kitchen.html"))
+	mux.HandleFunc("GET /cashier", s.handlePage("pages/cashier.html"))
 	mux.HandleFunc("GET /admin", s.handlePage("pages/admin.html"))
 
 	// Server-Sent Events
@@ -77,6 +79,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/info", s.handleInfo)
 	mux.HandleFunc("GET /api/qr.png", s.handleQRCode)
 	mux.HandleFunc("POST /api/setup", s.handleSetup)
+	mux.HandleFunc("POST /api/server/shutdown", s.handleLocalShutdown)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/auth/me", s.handleMe)
@@ -91,6 +94,14 @@ func (s *Server) routes() http.Handler {
 	// Kitchen APIs (kitchen or admin)
 	mux.HandleFunc("GET /api/kitchen/orders", s.requireRole(auth.RoleKitchen, s.handleKitchenOrders))
 	mux.HandleFunc("POST /api/kitchen/orders/{id}/status", s.requireRole(auth.RoleKitchen, s.handleUpdateOrderStatus))
+
+	// Cashier APIs (cashier or admin)
+	mux.HandleFunc("GET /api/cashier/tables", s.requireRole(auth.RoleCashier, s.handleCashierTables))
+	mux.HandleFunc("GET /api/cashier/orders", s.requireRole(auth.RoleCashier, s.handleCashierOrders))
+	mux.HandleFunc("GET /api/cashier/orders/{id}", s.requireRole(auth.RoleCashier, s.handleAdminGetOrder))
+	mux.HandleFunc("POST /api/cashier/orders/{id}/pay", s.requireRole(auth.RoleCashier, s.handleCashierPayOrder))
+	mux.HandleFunc("POST /api/cashier/orders/{id}/cancel", s.requireRole(auth.RoleCashier, s.handleCancelOrder))
+	mux.HandleFunc("GET /api/cashier/summary", s.requireRole(auth.RoleCashier, s.handleCashierSummary))
 
 	// Admin APIs (admin only)
 	mux.HandleFunc("GET /api/admin/overview", s.requireRole(auth.RoleAdmin, s.handleAdminOverview))

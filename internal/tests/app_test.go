@@ -22,7 +22,7 @@ func newTestStore(t *testing.T) (*db.Store, string) {
 		t.Fatalf("open db: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := store.CompleteSetup("کافه تست", "", "1111", "2222", "3333", 4, true); err != nil {
+	if err := store.CompleteSetup("کافه تست", "", "1111", "2222", "3333", "4444", 4, true); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	return store, dir
@@ -68,7 +68,7 @@ func TestOrderTotalsIdempotentRetryAndRestartPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	if err := store.CompleteSetup("کافه رز", "", "1234", "5678", "9012", 5, true); err != nil {
+	if err := store.CompleteSetup("کافه رز", "", "1234", "5678", "9012", "4444", 5, true); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 
@@ -313,8 +313,93 @@ func TestAdminBackupRestoreAndCancelRules(t *testing.T) {
 	if err := store.RestoreFromFile(backupPath); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
+	// Restore lost paid order check
 	after, err := store.GetOrderByID(ord2.ID)
 	if err != nil || !after.Paid || after.Total != paid.Total {
 		t.Fatalf("restore lost paid order: err=%v ord=%+v", err, after)
 	}
+}
+
+func TestCashierPaymentMethodsAndPermissions(t *testing.T) {
+	store, _ := newTestStore(t)
+	srv := server.New(store, web.Assets, 0)
+	tables, _ := store.ListTablesWithStatus(false)
+	items, _ := store.ListMenuItems(true)
+
+	// Create orders for POS and Card-to-Card transfer
+	ordPos, _, err := store.CreateOrAppendOrder(db.CreateOrderInput{
+		ClientOrderID: "cashier-pos-1",
+		TableID:       tables[0].ID,
+		Items:         []db.OrderItemInput{{ItemID: items[0].ID, Quantity: 1}},
+	}, 2, "سالن‌دار ۱")
+	if err != nil {
+		t.Fatalf("create pos order: %v", err)
+	}
+	ordTr, _, err := store.CreateOrAppendOrder(db.CreateOrderInput{
+		ClientOrderID: "cashier-tr-1",
+		TableID:       tables[1].ID,
+		Items:         []db.OrderItemInput{{ItemID: items[1].ID, Quantity: 2}},
+	}, 2, "سالن‌دار ۱")
+	if err != nil {
+		t.Fatalf("create transfer order: %v", err)
+	}
+
+	// Cashier login
+	loginBody, _ := json.Marshal(map[string]string{"role": "cashier", "pin": "4444"})
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(loginBody))
+	rr := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("cashier login failed: %d %s", rr.Code, rr.Body.String())
+	}
+	cookies := rr.Result().Cookies()
+
+	// Cashier MUST be denied from admin endpoint
+	req = httptest.NewRequest(http.MethodGet, "/api/admin/overview", nil)
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rr = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("cashier must get 403 on admin endpoint, got %d", rr.Code)
+	}
+
+	// Cashier settles POS order
+	payPos, _ := json.Marshal(map[string]any{"discount_type": "none", "discount_value": 0, "mark_paid": true, "payment_method": "pos", "payment_ref": "POS-7788"})
+	req = httptest.NewRequest(http.MethodPost, "/api/cashier/orders/"+jsonNumber(ordPos.ID)+"/pay", bytes.NewReader(payPos))
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rr = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("cashier pos settle failed: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Cashier settles transfer order with reference
+	payTr, _ := json.Marshal(map[string]any{"discount_type": "none", "discount_value": 0, "mark_paid": true, "payment_method": "transfer", "payment_ref": "6037-9911"})
+	req = httptest.NewRequest(http.MethodPost, "/api/cashier/orders/"+jsonNumber(ordTr.ID)+"/pay", bytes.NewReader(payTr))
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rr = httptest.NewRecorder()
+	srv.Handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("cashier transfer settle failed: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Verify daily breakdown
+	rep, err := store.GetSalesReport("daily", "")
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if rep.PosTotal != items[0].Price || rep.TransferTotal != items[1].Price*2 {
+		t.Fatalf("unexpected breakdown: pos=%d (want %d) transfer=%d (want %d)", rep.PosTotal, items[0].Price, rep.TransferTotal, items[1].Price*2)
+	}
+}
+
+func jsonNumber(v int64) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }

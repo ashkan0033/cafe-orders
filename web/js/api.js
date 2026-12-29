@@ -155,7 +155,9 @@ window.Cafe = (function () {
   function payMethodLabel(m) {
     switch (m) {
       case "cash": return "نقدی";
-      case "card": return "کارت‌خوان";
+      case "pos": return "دستگاه پوز";
+      case "card": return "دستگاه پوز";
+      case "transfer": return "کارت به کارت";
       case "mixed": return "ترکیبی";
       default: return "—";
     }

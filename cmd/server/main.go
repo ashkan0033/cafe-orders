@@ -26,17 +26,46 @@ func defaultDataDir() string {
 	return filepath.Join(".", "data")
 }
 
-func openBrowser(url string) {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-	case "darwin":
-		cmd = exec.Command("open", url)
-	default:
-		cmd = exec.Command("xdg-open", url)
+// isAlreadyRunning checks if a local Cafe Orders instance is already listening on the port.
+func isAlreadyRunning(localURL string) bool {
+	client := &http.Client{Timeout: 900 * time.Millisecond}
+	resp, err := client.Get(localURL + "/api/health")
+	if err != nil {
+		return false
 	}
-	_ = cmd.Start()
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+// openAppWindow launches a sleek standalone browser app window (no address bar) on Windows
+// using Edge or Chrome when available, falling back to the default system browser.
+func openAppWindow(url string) {
+	if runtime.GOOS == "windows" {
+		candidates := []string{
+			filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application", "msedge.exe"),
+			filepath.Join(os.Getenv("ProgramFiles"), "Microsoft", "Edge", "Application", "msedge.exe"),
+			filepath.Join(os.Getenv("ProgramFiles"), "Google", "Chrome", "Application", "chrome.exe"),
+			filepath.Join(os.Getenv("ProgramFiles(x86)"), "Google", "Chrome", "Application", "chrome.exe"),
+			filepath.Join(os.Getenv("LocalAppData"), "Google", "Chrome", "Application", "chrome.exe"),
+		}
+		for _, exe := range candidates {
+			if exe != "" {
+				if _, err := os.Stat(exe); err == nil {
+					cmd := exec.Command(exe, "--app="+url, "--window-size=1180,780")
+					if err := cmd.Start(); err == nil {
+						return
+					}
+				}
+			}
+		}
+		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+		return
+	}
+	if runtime.GOOS == "darwin" {
+		_ = exec.Command("open", url).Start()
+		return
+	}
+	_ = exec.Command("xdg-open", url).Start()
 }
 
 func main() {
@@ -44,6 +73,14 @@ func main() {
 	dataDir := flag.String("data", defaultDataDir(), "Data directory for SQLite DB and uploads")
 	noBrowser := flag.Bool("no-browser", false, "Do not open the browser automatically on startup")
 	flag.Parse()
+
+	localURL := fmt.Sprintf("http://127.0.0.1:%d", *port)
+	if isAlreadyRunning(localURL) {
+		if !*noBrowser {
+			openAppWindow(localURL)
+		}
+		return
+	}
 
 	store, err := db.Open(*dataDir)
 	if err != nil {
@@ -59,18 +96,13 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	localURL := fmt.Sprintf("http://127.0.0.1:%d", *port)
-	fmt.Println("====================================================")
-	fmt.Printf("  Cafe Orders Server v%s\n", server.AppVersion)
-	fmt.Printf("  Data folder : %s\n", store.DataDir)
-	fmt.Printf("  Local URL   : %s\n", localURL)
-	fmt.Printf("  LAN URL     : %s\n", srv.LanURL)
-	fmt.Printf("  Waiter      : %s/waiter\n", srv.LanURL)
-	fmt.Printf("  Kitchen     : %s/kitchen\n", srv.LanURL)
-	fmt.Printf("  Admin       : %s/admin\n", srv.LanURL)
-	fmt.Println("====================================================")
-	fmt.Println("Keep this window open while using the cafe system.")
-	fmt.Println("Press Ctrl+C to stop safely.")
+	stopCh := make(chan struct{}, 1)
+	srv.OnShutdown = func() {
+		select {
+		case stopCh <- struct{}{}:
+		default:
+		}
+	}
 
 	go func() {
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -80,16 +112,19 @@ func main() {
 
 	if !*noBrowser {
 		go func() {
-			time.Sleep(450 * time.Millisecond)
-			openBrowser(localURL)
+			time.Sleep(400 * time.Millisecond)
+			openAppWindow(localURL)
 		}()
 	}
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	<-sigCh
 
-	fmt.Println("\nShutting down cleanly...")
+	select {
+	case <-sigCh:
+	case <-stopCh:
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)

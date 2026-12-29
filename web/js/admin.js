@@ -220,10 +220,15 @@
           <div class="field">
             <label for="pmMethod">روش پرداخت</label>
             <select id="pmMethod" class="select">
-              <option value="card" ${o.payment_method === "card" ? "selected" : ""}>کارت‌خوان</option>
+              <option value="pos" ${(o.payment_method === "pos" || o.payment_method === "card" || !o.payment_method) ? "selected" : ""}>دستگاه پوز (کارت‌خوان)</option>
+              <option value="transfer" ${o.payment_method === "transfer" ? "selected" : ""}>کارت به کارت</option>
               <option value="cash" ${o.payment_method === "cash" ? "selected" : ""}>نقدی</option>
               <option value="mixed" ${o.payment_method === "mixed" ? "selected" : ""}>ترکیبی</option>
             </select>
+          </div>
+          <div class="field">
+            <label for="pmRef">کد پیگیری / توضیح پرداخت (اختیاری)</label>
+            <input id="pmRef" class="input" value="${esc(o.payment_ref || "")}" placeholder="مثلاً شماره پیگیری کارت به کارت">
           </div>
           <div class="row-between">
             <span class="muted">مبلغ قابل پرداخت</span>
@@ -261,6 +266,7 @@
             discount_value: Number(bd.querySelector("#pmDiscVal").value || 0),
             mark_paid: markPaid,
             payment_method: bd.querySelector("#pmMethod").value,
+            payment_ref: (bd.querySelector("#pmRef")?.value || "").trim(),
           },
         });
         toast(markPaid ? "تسویه با موفقیت ثبت شد" : "تخفیف ذخیره شد", "ok");
@@ -309,7 +315,7 @@
         <div style="display:flex;justify-content:space-between;font-weight:700;font-size:1rem;margin-top:6px">
           <span>قابل پرداخت:</span><span>${formatToman(o.total)}</span>
         </div>
-        ${o.paid ? `<div style="margin-top:4px;font-size:0.8rem">پرداخت: ${payMethodLabel(o.payment_method)}</div>` : ""}
+        ${o.paid ? `<div style="margin-top:4px;font-size:0.8rem">پرداخت: ${payMethodLabel(o.payment_method)}${o.payment_ref ? ` (${esc(o.payment_ref)})` : ""}</div>` : ""}
         <hr>
         <div style="text-align:center;font-size:0.8rem">${esc(info.receipt_footer || "از حضور گرم شما سپاسگزاریم")}</div>
       </div>
@@ -523,7 +529,7 @@
   async function renderStaff(main) {
     const res = await api("/api/admin/staff");
     const staff = res.staff || [];
-    const roleLabel = (r) => r === "admin" ? "مدیر" : r === "waiter" ? "سالن‌دار" : "آشپزخانه";
+    const roleLabel = (r) => r === "admin" ? "مدیر" : r === "waiter" ? "سالن‌دار" : r === "cashier" ? "صندوق‌دار" : "آشپزخانه";
     main.innerHTML = `
       <div class="stack-lg">
         <div class="row-between"><h1>کارکنان و رمزها</h1><button class="btn btn-primary btn-sm" id="addStBtn">${Icon("plus", "icon-sm")}<span>کاربر جدید</span></button></div>
@@ -539,6 +545,7 @@
           <div class="field"><label>نام</label><input id="un" class="input" value="${esc(u?.name || "")}" required></div>
           <div class="field"><label>نقش</label><select id="ur" class="select">
             <option value="waiter" ${u?.role === "waiter" ? "selected" : ""}>سالن‌دار</option>
+            <option value="cashier" ${u?.role === "cashier" ? "selected" : ""}>صندوق‌دار</option>
             <option value="kitchen" ${u?.role === "kitchen" ? "selected" : ""}>آشپزخانه</option>
             <option value="admin" ${u?.role === "admin" ? "selected" : ""}>مدیر</option>
           </select></div>
@@ -577,7 +584,7 @@
           <div class="stat-card"><div class="small muted">فروش خالص</div><div class="stat-val price">${formatToman(r.net_sales)}</div></div>
           <div class="stat-card"><div class="small muted">تخفیف‌ها</div><div class="stat-val">${formatToman(r.discount_total)}</div></div>
           <div class="stat-card"><div class="small muted">تعداد فاکتور</div><div class="stat-val">${toFa(r.order_count)}</div></div>
-          <div class="stat-card"><div class="small muted">نقد / کارت / ترکیبی</div><div class="xs muted">${formatToman(r.cash_total)} · ${formatToman(r.card_total)} · ${formatToman(r.mixed_total)}</div></div>
+          <div class="stat-card"><div class="small muted">دستگاه پوز / کارت به کارت / نقدی / ترکیبی</div><div class="xs muted">${formatToman(r.pos_total ?? r.card_total)} · ${formatToman(r.transfer_total)} · ${formatToman(r.cash_total)} · ${formatToman(r.mixed_total)}</div></div>
         </div>
         <div class="card stack">
           <h2>پرفروش‌ترین آیتم‌ها</h2>

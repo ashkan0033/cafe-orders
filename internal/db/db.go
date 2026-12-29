@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS users (
 	id         INTEGER PRIMARY KEY AUTOINCREMENT,
 	name       TEXT NOT NULL,
-	role       TEXT NOT NULL CHECK (role IN ('admin','waiter','kitchen')),
+	role       TEXT NOT NULL CHECK (role IN ('admin','waiter','kitchen','cashier')),
 	pin_hash   TEXT NOT NULL,
 	active     INTEGER NOT NULL DEFAULT 1,
 	created_at TEXT NOT NULL
@@ -130,6 +130,7 @@ CREATE TABLE IF NOT EXISTS orders (
 	total           INTEGER NOT NULL DEFAULT 0,
 	paid            INTEGER NOT NULL DEFAULT 0,
 	payment_method  TEXT NOT NULL DEFAULT '',
+	payment_ref     TEXT NOT NULL DEFAULT '',
 	paid_at         TEXT NOT NULL DEFAULT '',
 	cancel_reason   TEXT NOT NULL DEFAULT '',
 	created_at      TEXT NOT NULL,
@@ -163,8 +164,44 @@ CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_item ON order_items(item_id);
 `
-	_, err := s.DB.Exec(schema)
-	return err
+	if _, err := s.DB.Exec(schema); err != nil {
+		return err
+	}
+	// Safe forward migration for existing DBs created before v1.1.0
+	_, _ = s.DB.Exec(`ALTER TABLE orders ADD COLUMN payment_ref TEXT NOT NULL DEFAULT ''`)
+	return s.migrateUsersRoleConstraint()
+}
+
+func (s *Store) migrateUsersRoleConstraint() error {
+	var sqlText string
+	err := s.DB.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='users'`).Scan(&sqlText)
+	if err != nil || strings.Contains(sqlText, "'cashier'") {
+		return nil
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmts := []string{
+		`CREATE TABLE users_new (
+			id         INTEGER PRIMARY KEY AUTOINCREMENT,
+			name       TEXT NOT NULL,
+			role       TEXT NOT NULL CHECK (role IN ('admin','waiter','kitchen','cashier')),
+			pin_hash   TEXT NOT NULL,
+			active     INTEGER NOT NULL DEFAULT 1,
+			created_at TEXT NOT NULL
+		)`,
+		`INSERT INTO users_new(id,name,role,pin_hash,active,created_at) SELECT id,name,role,pin_hash,active,created_at FROM users`,
+		`DROP TABLE users`,
+		`ALTER TABLE users_new RENAME TO users`,
+	}
+	for _, q := range stmts {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func nowISO() string {
@@ -274,7 +311,7 @@ func (s *Store) UpdateSettings(name, logoFile, receiptFooter string, lateWarn, l
 }
 
 // CompleteSetup initializes the cafe in a single transaction on first run.
-func (s *Store) CompleteSetup(cafeName, logoFile, adminPIN, waiterPIN, kitchenPIN string, tableCount int, seedMenu bool) error {
+func (s *Store) CompleteSetup(cafeName, logoFile, adminPIN, waiterPIN, kitchenPIN, cashierPIN string, tableCount int, seedMenu bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -304,6 +341,13 @@ func (s *Store) CompleteSetup(cafeName, logoFile, adminPIN, waiterPIN, kitchenPI
 	if err != nil {
 		return fmt.Errorf("kitchen PIN: %w", err)
 	}
+	var cashierHash string
+	if strings.TrimSpace(cashierPIN) != "" {
+		cashierHash, err = auth.HashPIN(cashierPIN)
+		if err != nil {
+			return fmt.Errorf("cashier PIN: %w", err)
+		}
+	}
 
 	tx, err := s.DB.Begin()
 	if err != nil {
@@ -332,6 +376,11 @@ func (s *Store) CompleteSetup(cafeName, logoFile, adminPIN, waiterPIN, kitchenPI
 		{"مدیر", auth.RoleAdmin, adminHash},
 		{"سالن‌دار ۱", auth.RoleWaiter, waiterHash},
 		{"آشپزخانه", auth.RoleKitchen, kitchenHash},
+	}
+	if cashierHash != "" {
+		users = append(users, struct {
+			name, role, hash string
+		}{"صندوق‌دار ۱", auth.RoleCashier, cashierHash})
 	}
 	for _, u := range users {
 		if _, err := tx.Exec(`INSERT INTO users(name, role, pin_hash, active, created_at) VALUES(?,?,?,1,?)`, u.name, u.role, u.hash, now); err != nil {
@@ -410,7 +459,7 @@ func (s *Store) CreateUser(name, role, pin string) (User, error) {
 	if name == "" {
 		return u, errors.New("name is required")
 	}
-	if role != auth.RoleAdmin && role != auth.RoleWaiter && role != auth.RoleKitchen {
+	if role != auth.RoleAdmin && role != auth.RoleWaiter && role != auth.RoleKitchen && role != auth.RoleCashier {
 		return u, errors.New("invalid role")
 	}
 	hash, err := auth.HashPIN(pin)
@@ -433,7 +482,7 @@ func (s *Store) UpdateUser(id int64, name, role, newPIN string, active bool) err
 	if name == "" {
 		return errors.New("name is required")
 	}
-	if role != auth.RoleAdmin && role != auth.RoleWaiter && role != auth.RoleKitchen {
+	if role != auth.RoleAdmin && role != auth.RoleWaiter && role != auth.RoleKitchen && role != auth.RoleCashier {
 		return errors.New("invalid role")
 	}
 	act := 0
@@ -878,7 +927,7 @@ func (s *Store) getOrderByIDLocked(id int64) (*Order, error) {
 SELECT o.id, o.client_order_id, o.order_number, o.table_id, t.name, t.number,
        o.waiter_id, o.waiter_name, o.status, o.note,
        o.subtotal, o.discount_type, o.discount_value, o.discount_amount, o.total,
-       o.paid, o.payment_method, o.paid_at, o.cancel_reason,
+       o.paid, o.payment_method, o.payment_ref, o.paid_at, o.cancel_reason,
        o.created_at, o.updated_at, o.status_at
 FROM orders o
 JOIN cafe_tables t ON t.id = o.table_id
@@ -887,7 +936,7 @@ WHERE o.id = ?
 		&o.ID, &o.ClientOrderID, &o.OrderNumber, &o.TableID, &o.TableName, &o.TableNumber,
 		&o.WaiterID, &o.WaiterName, &o.Status, &o.Note,
 		&o.Subtotal, &o.DiscountType, &o.DiscountValue, &o.DiscountAmount, &o.Total,
-		&paid, &o.PaymentMethod, &o.PaidAt, &o.CancelReason,
+		&paid, &o.PaymentMethod, &o.PaymentRef, &o.PaidAt, &o.CancelReason,
 		&o.CreatedAt, &o.UpdatedAt, &o.StatusAt,
 	)
 	if err != nil {
@@ -946,7 +995,7 @@ func (s *Store) ListOrders(filter string) ([]Order, error) {
 SELECT o.id, o.client_order_id, o.order_number, o.table_id, t.name, t.number,
        o.waiter_id, o.waiter_name, o.status, o.note,
        o.subtotal, o.discount_type, o.discount_value, o.discount_amount, o.total,
-       o.paid, o.payment_method, o.paid_at, o.cancel_reason,
+       o.paid, o.payment_method, o.payment_ref, o.paid_at, o.cancel_reason,
        o.created_at, o.updated_at, o.status_at
 FROM orders o
 JOIN cafe_tables t ON t.id = o.table_id
@@ -966,7 +1015,7 @@ LIMIT %d
 			&o.ID, &o.ClientOrderID, &o.OrderNumber, &o.TableID, &o.TableName, &o.TableNumber,
 			&o.WaiterID, &o.WaiterName, &o.Status, &o.Note,
 			&o.Subtotal, &o.DiscountType, &o.DiscountValue, &o.DiscountAmount, &o.Total,
-			&paid, &o.PaymentMethod, &o.PaidAt, &o.CancelReason,
+			&paid, &o.PaymentMethod, &o.PaymentRef, &o.PaidAt, &o.CancelReason,
 			&o.CreatedAt, &o.UpdatedAt, &o.StatusAt,
 		); err != nil {
 			rows.Close()
@@ -1032,7 +1081,7 @@ func (s *Store) CancelOrder(id int64, reason string) (*Order, error) {
 }
 
 // ApplyDiscountAndPay applies an optional discount and optionally marks an order as paid.
-func (s *Store) ApplyDiscountAndPay(id int64, discountType string, discountValue int64, markPaid bool, paymentMethod string) (*Order, error) {
+func (s *Store) ApplyDiscountAndPay(id int64, discountType string, discountValue int64, markPaid bool, paymentMethod string, paymentRef ...string) (*Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1045,8 +1094,12 @@ func (s *Store) ApplyDiscountAndPay(id int64, discountType string, discountValue
 	if discountValue < 0 {
 		return nil, errors.New("discount value must be non-negative")
 	}
-	if markPaid && paymentMethod != PayCash && paymentMethod != PayCard && paymentMethod != PayMixed {
+	if markPaid && paymentMethod != PayCash && paymentMethod != PayPos && paymentMethod != PayTransfer && paymentMethod != PayCard && paymentMethod != PayMixed {
 		return nil, errors.New("invalid payment method")
+	}
+	ref := ""
+	if len(paymentRef) > 0 {
+		ref = strings.TrimSpace(paymentRef[0])
 	}
 
 	tx, err := s.DB.Begin()
@@ -1072,7 +1125,7 @@ func (s *Store) ApplyDiscountAndPay(id int64, discountType string, discountValue
 
 	if markPaid {
 		now := nowISO()
-		if _, err := tx.Exec(`UPDATE orders SET paid=1, payment_method=?, paid_at=?, status=CASE WHEN status='new' OR status='preparing' OR status='ready' THEN 'served' ELSE status END, updated_at=? WHERE id=?`, paymentMethod, now, now, id); err != nil {
+		if _, err := tx.Exec(`UPDATE orders SET paid=1, payment_method=?, payment_ref=?, paid_at=?, status=CASE WHEN status='new' OR status='preparing' OR status='ready' THEN 'served' ELSE status END, updated_at=? WHERE id=?`, paymentMethod, ref, now, now, id); err != nil {
 			return nil, err
 		}
 	}
@@ -1113,13 +1166,15 @@ SELECT COUNT(*),
        COALESCE(SUM(discount_amount), 0),
        COALESCE(SUM(total), 0),
        COALESCE(SUM(CASE WHEN payment_method='cash' THEN total ELSE 0 END), 0),
-       COALESCE(SUM(CASE WHEN payment_method='card' THEN total ELSE 0 END), 0),
+       COALESCE(SUM(CASE WHEN payment_method IN ('card','pos') THEN total ELSE 0 END), 0),
+       COALESCE(SUM(CASE WHEN payment_method='pos' OR payment_method='card' THEN total ELSE 0 END), 0),
+       COALESCE(SUM(CASE WHEN payment_method='transfer' THEN total ELSE 0 END), 0),
        COALESCE(SUM(CASE WHEN payment_method='mixed' THEN total ELSE 0 END), 0)
 FROM orders
 WHERE paid = 1 AND status != 'cancelled' AND substr(paid_at, 1, %d) = ?
 `, subLen), prefix).Scan(
 		&summary.OrderCount, &summary.GrossSales, &summary.DiscountTotal, &summary.NetSales,
-		&summary.CashTotal, &summary.CardTotal, &summary.MixedTotal,
+		&summary.CashTotal, &summary.CardTotal, &summary.PosTotal, &summary.TransferTotal, &summary.MixedTotal,
 	)
 	if err != nil {
 		return summary, err

@@ -340,12 +340,13 @@ func (s *Server) handleAdminPayOrder(w http.ResponseWriter, r *http.Request, ses
 		DiscountValue int64  `json:"discount_value"`
 		MarkPaid      bool   `json:"mark_paid"`
 		PaymentMethod string `json:"payment_method"`
+		PaymentRef    string `json:"payment_ref"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "درخواست نامعتبر"})
 		return
 	}
-	ord, err := s.Store.ApplyDiscountAndPay(id, body.DiscountType, body.DiscountValue, body.MarkPaid, body.PaymentMethod)
+	ord, err := s.Store.ApplyDiscountAndPay(id, body.DiscountType, body.DiscountValue, body.MarkPaid, body.PaymentMethod, body.PaymentRef)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return

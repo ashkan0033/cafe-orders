@@ -20,13 +20,18 @@
     const adminPin = document.getElementById("adminPin").value.trim();
     const waiterPin = document.getElementById("waiterPin").value.trim();
     const kitchenPin = document.getElementById("kitchenPin").value.trim();
+    const cashierPin = document.getElementById("cashierPin").value.trim();
 
     if (adminPin.length < 4 || waiterPin.length < 4 || kitchenPin.length < 4) {
       toast("هر رمز باید حداقل ۴ کاراکتر باشد", "warn");
       return;
     }
-    if (adminPin === waiterPin || adminPin === kitchenPin) {
-      toast("رمز مدیر باید با رمز سالن‌دار و آشپزخانه متفاوت باشد", "warn");
+    if (cashierPin && cashierPin.length < 4) {
+      toast("رمز صندوق‌دار باید حداقل ۴ کاراکتر باشد یا خالی بماند", "warn");
+      return;
+    }
+    if (adminPin === waiterPin || adminPin === kitchenPin || (cashierPin && adminPin === cashierPin)) {
+      toast("رمز مدیر باید با رمز سایر بخش‌ها متفاوت باشد", "warn");
       return;
     }
 
@@ -35,6 +40,7 @@
     fd.append("admin_pin", adminPin);
     fd.append("waiter_pin", waiterPin);
     fd.append("kitchen_pin", kitchenPin);
+    if (cashierPin) fd.append("cashier_pin", cashierPin);
     fd.append("table_count", document.getElementById("tableCount").value);
     fd.append("seed_menu", document.getElementById("seedMenu").checked ? "1" : "0");
     const logo = document.getElementById("logoFile").files[0];

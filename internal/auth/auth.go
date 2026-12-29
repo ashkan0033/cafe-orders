@@ -32,6 +32,7 @@ const (
 	RoleAdmin   = "admin"
 	RoleWaiter  = "waiter"
 	RoleKitchen = "kitchen"
+	RoleCashier = "cashier"
 )
 
 // Session represents an authenticated user session encoded in an HMAC-signed cookie.
