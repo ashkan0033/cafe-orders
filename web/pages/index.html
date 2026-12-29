@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>مرکز اتصال | سفارش‌گیر کافه</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div id="brandLogo" class="brand-logo"></div>
+      <div>
+        <div id="brandName" class="brand-title">سفارش‌گیر کافه</div>
+        <div class="brand-sub">شبکه محلی آفلاین</div>
+      </div>
+    </div>
+    <div class="row">
+      <button id="themeToggleBtn" class="btn btn-icon btn-ghost" title="تغییر تم"></button>
+    </div>
+  </header>
+
+  <main class="container" style="padding-top:26px;padding-bottom:36px">
+    <div class="hub-grid">
+      <section class="card stack-lg" style="justify-content:space-between">
+        <div class="stack">
+          <span class="badge badge-ok" style="width:fit-content"><span class="dot dot-ok"></span> سرور محلی فعال است</span>
+          <h1>اتصال گوشی‌ها و نمایشگرها</h1>
+          <p class="muted" style="margin:0">گوشی سالن‌دارها و نمایشگر آشپزخانه باید به همان وای‌فای این کامپیوتر متصل باشند. بدون نیاز به اینترنت یا نصب اپلیکیشن.</p>
+        </div>
+
+        <div class="stack">
+          <div class="card-subtle row-between wrap">
+            <div>
+              <div class="xs muted">آدرس شبکه محلی</div>
+              <div id="lanUrlText" class="mono" style="font-size:1.05rem;font-weight:700;color:var(--accent)">...</div>
+            </div>
+            <button id="copyLanBtn" class="btn btn-sm"></button>
+          </div>
+          <div class="small muted" id="dataDirText"></div>
+        </div>
+
+        <div class="stack" style="gap:10px">
+          <a href="/waiter" class="btn btn-primary btn-block" id="linkWaiter"></a>
+          <div class="row" style="gap:10px">
+            <a href="/kitchen" class="btn grow" id="linkKitchen"></a>
+            <a href="/admin" class="btn grow" id="linkAdmin"></a>
+          </div>
+        </div>
+      </section>
+
+      <section class="card stack-lg" style="align-items:center;justify-content:center;text-align:center">
+        <div class="row" style="gap:6px">
+          <button class="chip active" data-qr="waiter">سالن‌دار</button>
+          <button class="chip" data-qr="kitchen">آشپزخانه</button>
+          <button class="chip" data-qr="all">صفحه اصلی</button>
+        </div>
+        <div class="qr-frame">
+          <img id="qrImg" src="/api/qr.png?target=waiter" alt="QR Code">
+        </div>
+        <div class="stack" style="gap:4px">
+          <h3 id="qrTitle">اسکن با دوربین گوشی سالن‌دار</h3>
+          <div id="qrSub" class="small mono muted"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/launcher.js"></script>
+</body>
+</html>

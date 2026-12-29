@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+  <title>سالن‌دار | سفارش‌گیر کافه</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <!-- PIN Login Screen -->
+  <div id="loginView" class="pin-screen hidden">
+    <div class="card pin-card">
+      <div class="brand" style="justify-content:center;margin-bottom:8px">
+        <div id="loginLogo" class="brand-logo" style="width:46px;height:46px"></div>
+      </div>
+      <h1 id="loginTitle">ورود سالن‌دار</h1>
+      <p class="muted small" style="margin:6px 0 0">رمز عبور خود را وارد کنید</p>
+      <div class="pin-dots" id="pinDots"></div>
+      <div class="pin-pad" id="pinPad"></div>
+      <p id="pinError" class="small" style="color:var(--danger);min-height:22px;margin:12px 0 0"></p>
+      <a href="/" class="btn btn-ghost btn-sm" style="margin-top:8px">بازگشت به صفحه اصلی</a>
+    </div>
+  </div>
+
+  <!-- Main Waiter App -->
+  <div id="appView" class="hidden">
+    <header class="topbar">
+      <div class="brand">
+        <div id="brandLogo" class="brand-logo"></div>
+        <div>
+          <div id="brandName" class="brand-title">سالن‌دار</div>
+          <div class="row" style="gap:6px">
+            <span id="connDot" class="dot dot-ok"></span>
+            <span id="connText" class="brand-sub">آنلاین</span>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <button id="themeToggleBtn" class="btn btn-icon btn-ghost" title="تغییر تم"></button>
+        <button id="logoutBtn" class="btn btn-icon btn-ghost" title="خروج"></button>
+      </div>
+    </header>
+
+    <main class="container has-bottom-nav">
+      <!-- Offline / Unsent Queue Banner -->
+      <div id="unsentBanner" class="card hidden" style="margin-bottom:14px;border-color:var(--warn);background:var(--warn-soft)">
+        <div class="row-between wrap">
+          <div class="row">
+            <span id="unsentIcon"></span>
+            <div>
+              <div class="h3" id="unsentTitle">سفارش‌های ارسال‌نشده</div>
+              <div class="xs muted">با بازگشت اتصال بدون تکرار ارسال می‌شوند</div>
+            </div>
+          </div>
+          <button id="retryAllBtn" class="btn btn-sm btn-primary">تلاش مجدد</button>
+        </div>
+      </div>
+
+      <!-- TAB: TABLES -->
+      <section id="tabTables" class="stack-lg">
+        <div class="row-between">
+          <div>
+            <h2>نقشه میزها</h2>
+            <div class="xs muted" id="tablesMeta"></div>
+          </div>
+          <button id="refreshTablesBtn" class="btn btn-sm btn-ghost"></button>
+        </div>
+        <div id="tablesGrid" class="tables-grid"></div>
+      </section>
+
+      <!-- TAB: MENU -->
+      <section id="tabMenu" class="stack hidden">
+        <div class="card-subtle row-between wrap">
+          <div class="row">
+            <span class="badge badge-accent" id="selectedTableBadge">میزی انتخاب نشده</span>
+            <span class="xs muted" id="selectedTableSub"></span>
+          </div>
+          <button id="changeTableBtn" class="btn btn-sm">تغییر میز</button>
+        </div>
+        <div class="field" style="position:relative">
+          <input id="menuSearch" class="input" placeholder="جستجو در منو..." style="padding-right:42px">
+          <span id="searchIcon" style="position:absolute;right:14px;top:14px;color:var(--muted)"></span>
+        </div>
+        <div id="catChips" class="chips"></div>
+        <div id="menuGrid" class="menu-grid"></div>
+      </section>
+
+      <!-- TAB: LIVE ORDERS -->
+      <section id="tabOrders" class="stack-lg hidden">
+        <div class="row-between">
+          <h2>سفارش‌های باز و وضعیت زنده</h2>
+          <button id="refreshOrdersBtn" class="btn btn-sm btn-ghost"></button>
+        </div>
+        <div id="unsentList" class="stack"></div>
+        <div id="openOrdersList" class="stack"></div>
+      </section>
+    </main>
+
+    <!-- Floating Cart Button -->
+    <button id="cartBar" class="cart-bar hidden" style="bottom:76px">
+      <span class="row" id="cartBarLeft"></span>
+      <span id="cartBarTotal" class="mono"></span>
+    </button>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav">
+      <button class="nav-item active" data-tab="tables" id="navTables"></button>
+      <button class="nav-item" data-tab="menu" id="navMenu"></button>
+      <button class="nav-item" data-tab="orders" id="navOrders"></button>
+    </nav>
+  </div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/waiter.js"></script>
+</body>
+</html>

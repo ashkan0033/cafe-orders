@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>آشپزخانه | سفارش‌گیر کافه</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <!-- PIN Login Screen -->
+  <div id="loginView" class="pin-screen hidden">
+    <div class="card pin-card">
+      <div class="brand" style="justify-content:center;margin-bottom:8px">
+        <div id="loginLogo" class="brand-logo" style="width:46px;height:46px"></div>
+      </div>
+      <h1 id="loginTitle">ورود آشپزخانه</h1>
+      <p class="muted small" style="margin:6px 0 0">رمز عبور نمایشگر آشپزخانه را وارد کنید</p>
+      <div class="pin-dots" id="pinDots"></div>
+      <div class="pin-pad" id="pinPad"></div>
+      <p id="pinError" class="small" style="color:var(--danger);min-height:22px;margin:12px 0 0"></p>
+      <a href="/" class="btn btn-ghost btn-sm" style="margin-top:8px">بازگشت به صفحه اصلی</a>
+    </div>
+  </div>
+
+  <!-- KDS View -->
+  <div id="appView" class="hidden">
+    <header class="topbar">
+      <div class="brand">
+        <div id="brandLogo" class="brand-logo"></div>
+        <div>
+          <div id="brandName" class="brand-title">نمایشگر آشپزخانه</div>
+          <div class="row" style="gap:6px">
+            <span id="connDot" class="dot dot-ok"></span>
+            <span id="connText" class="brand-sub">اتصال زنده برقرار</span>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <button id="soundBtn" class="btn btn-sm"></button>
+        <button id="themeToggleBtn" class="btn btn-icon btn-ghost" title="تغییر تم"></button>
+        <button id="logoutBtn" class="btn btn-icon btn-ghost" title="خروج"></button>
+      </div>
+    </header>
+
+    <main class="kds-grid">
+      <section class="kds-col">
+        <div class="kds-col-head">
+          <div class="row"><span class="dot" style="background:var(--accent)"></span><h2>جدید</h2></div>
+          <span class="badge badge-accent" id="cntNew">۰</span>
+        </div>
+        <div id="colNew" class="stack"></div>
+      </section>
+
+      <section class="kds-col">
+        <div class="kds-col-head">
+          <div class="row"><span class="dot dot-warn"></span><h2>در حال آماده‌سازی</h2></div>
+          <span class="badge badge-warn" id="cntPrep">۰</span>
+        </div>
+        <div id="colPrep" class="stack"></div>
+      </section>
+
+      <section class="kds-col">
+        <div class="kds-col-head">
+          <div class="row"><span class="dot dot-ok"></span><h2>آماده سرو</h2></div>
+          <span class="badge badge-ok" id="cntReady">۰</span>
+        </div>
+        <div id="colReady" class="stack"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/kitchen.js"></script>
+</body>
+</html>
