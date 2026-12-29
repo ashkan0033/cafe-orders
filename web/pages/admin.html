@@ -2,17 +2,63 @@
 <html lang="fa" dir="rtl" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>مدیریت | سفارش‌گیر کافه</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>مدیریت و صندوق | سفارش‌گیر کافه</title>
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
-  <main class="container-narrow" style="padding-top:60px">
-    <div class="card stack-lg" style="text-align:center">
-      <h1>پنل مدیریت</h1>
-      <p class="muted">در حال تکمیل در مرحله دوم پروژه...</p>
-      <a href="/" class="btn btn-primary">بازگشت به صفحه اصلی</a>
+  <!-- Separate Admin PIN Login -->
+  <div id="loginView" class="pin-screen hidden">
+    <div class="card pin-card">
+      <div class="brand" style="justify-content:center;margin-bottom:8px">
+        <div id="loginLogo" class="brand-logo" style="width:46px;height:46px"></div>
+      </div>
+      <h1 id="loginTitle">ورود مدیریت</h1>
+      <p class="muted small" style="margin:6px 0 0">فقط رمز مجزای مدیر پذیرفته می‌شود</p>
+      <div class="pin-dots" id="pinDots"></div>
+      <div class="pin-pad" id="pinPad"></div>
+      <p id="pinError" class="small" style="color:var(--danger);min-height:22px;margin:12px 0 0"></p>
+      <a href="/" class="btn btn-ghost btn-sm" style="margin-top:8px">بازگشت به صفحه اصلی</a>
     </div>
-  </main>
+  </div>
+
+  <!-- Admin Dashboard Shell -->
+  <div id="appView" class="hidden no-print">
+    <header class="topbar">
+      <div class="brand">
+        <div id="brandLogo" class="brand-logo"></div>
+        <div>
+          <div id="brandName" class="brand-title">مدیریت و صندوق</div>
+          <div class="brand-sub">کنترل کامل کافه</div>
+        </div>
+      </div>
+      <div class="row">
+        <a href="/" class="btn btn-sm btn-ghost" id="hubLink"></a>
+        <button id="themeToggleBtn" class="btn btn-icon btn-ghost" title="تغییر تم"></button>
+        <button id="logoutBtn" class="btn btn-icon btn-ghost" title="خروج"></button>
+      </div>
+    </header>
+
+    <div class="admin-shell">
+      <aside class="admin-sidebar" id="adminNav">
+        <button class="admin-nav-btn active" data-sec="overview"></button>
+        <button class="admin-nav-btn" data-sec="orders"></button>
+        <button class="admin-nav-btn" data-sec="menu"></button>
+        <button class="admin-nav-btn" data-sec="categories"></button>
+        <button class="admin-nav-btn" data-sec="tables"></button>
+        <button class="admin-nav-btn" data-sec="staff"></button>
+        <button class="admin-nav-btn" data-sec="reports"></button>
+        <button class="admin-nav-btn" data-sec="settings"></button>
+      </aside>
+      <main class="admin-main" id="adminMain"></main>
+    </div>
+  </div>
+
+  <!-- Printable Receipt Target -->
+  <div id="printArea" class="print-only"></div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/admin.js"></script>
 </body>
 </html>

@@ -265,3 +265,56 @@ func TestPermissionsAndHTTPAPI(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminBackupRestoreAndCancelRules(t *testing.T) {
+	store, _ := newTestStore(t)
+	tables, _ := store.ListTablesWithStatus(false)
+	items, _ := store.ListMenuItems(true)
+
+	// Create order and cancel before payment -> allowed
+	ord, _, err := store.CreateOrAppendOrder(db.CreateOrderInput{
+		ClientOrderID: "cancel-test-1",
+		TableID:       tables[0].ID,
+		Items:         []db.OrderItemInput{{ItemID: items[0].ID, Quantity: 1}},
+	}, 2, "سالن‌دار ۱")
+	if err != nil {
+		t.Fatalf("create order: %v", err)
+	}
+	cancelled, err := store.CancelOrder(ord.ID, "مشتری منصرف شد")
+	if err != nil || cancelled.Status != db.StatusCancelled {
+		t.Fatalf("cancel order failed: err=%v status=%v", err, cancelled)
+	}
+
+	// Create second order, apply fixed discount, pay -> cancelling paid order must fail
+	ord2, _, err := store.CreateOrAppendOrder(db.CreateOrderInput{
+		ClientOrderID: "fixed-disc-1",
+		TableID:       tables[1].ID,
+		Items:         []db.OrderItemInput{{ItemID: items[0].ID, Quantity: 2}},
+	}, 2, "سالن‌دار ۱")
+	if err != nil {
+		t.Fatalf("create ord2: %v", err)
+	}
+	paid, err := store.ApplyDiscountAndPay(ord2.ID, db.DiscountFixed, 20000, true, db.PayCash)
+	if err != nil {
+		t.Fatalf("pay ord2: %v", err)
+	}
+	if paid.DiscountAmount != 20000 || paid.Total != (items[0].Price*2-20000) {
+		t.Fatalf("fixed discount mismatch: %+v", paid)
+	}
+	if _, err := store.CancelOrder(ord2.ID, "test"); err == nil {
+		t.Fatalf("expected error cancelling already-paid order")
+	}
+
+	// Backup and restore round-trip
+	backupPath := t.TempDir() + "/backup.db"
+	if err := store.BackupToFile(backupPath); err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+	if err := store.RestoreFromFile(backupPath); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	after, err := store.GetOrderByID(ord2.ID)
+	if err != nil || !after.Paid || after.Total != paid.Total {
+		t.Fatalf("restore lost paid order: err=%v ord=%+v", err, after)
+	}
+}
